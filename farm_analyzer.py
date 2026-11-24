@@ -176,7 +176,7 @@ else:
             pdf.set_font("Arial", 'I', 10)
             pdf.cell(200, 10, txt=f"*Showing first 30 rows of {len(dataframe)} total rows.*", ln=True)
             
-        return pdf.output(dest='S').encode('latin-1')
+        return bytes(pdf.output())
 
     # Button to generate PDF
     try:
