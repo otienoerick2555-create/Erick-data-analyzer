@@ -127,3 +127,66 @@ else:
 
     with st.expander("View Raw Data"):
         st.dataframe(df, use_container_width=True)
+            # --- NEW: GENERATE PDF REPORT ---
+    st.divider()
+    st.subheader("📄 Generate Professional Report")
+    st.write("Download a PDF report of your metrics and data to share with your team or bank.")
+    
+    from fpdf import FPDF
+    
+    def create_pdf_report(dataframe, total_rev, avg_rev, rev_name):
+        pdf = FPDF()
+        pdf.add_page()
+        
+        # Title
+        pdf.set_font("Arial", 'B', 16)
+        pdf.cell(200, 10, txt="Erick Data Analyzer - Business Report", ln=True, align='C')
+        pdf.ln(10)
+        
+        # Key Metrics
+        pdf.set_font("Arial", 'B', 12)
+        pdf.cell(200, 10, txt="Key Metrics Summary:", ln=True)
+        pdf.set_font("Arial", size=11)
+        pdf.cell(200, 8, txt=f"Total {rev_name}: KES {total_rev:,.2f}", ln=True)
+        pdf.cell(200, 8, txt=f"Average {rev_name}: KES {avg_rev:,.2f}", ln=True)
+        pdf.ln(10)
+        
+        # Data Table Header
+        pdf.set_font("Arial", 'B', 10)
+        cols = dataframe.columns.tolist()
+        col_width = 190 / len(cols)
+        
+        for col in cols:
+            # Clean up column names for PDF (remove underscores, capitalize)
+            clean_col = str(col).replace('_', ' ').title()
+            pdf.cell(col_width, 10, clean_col, border=1, align='C')
+        pdf.ln()
+        
+        # Data Table Rows (Limit to 30 rows to avoid massive PDFs)
+        pdf.set_font("Arial", size=9)
+        for index, row in dataframe.head(30).iterrows():
+            for item in row:
+                # Truncate long text to fit
+                text = str(item)[:15] 
+                pdf.cell(col_width, 8, text, border=1, align='C')
+            pdf.ln()
+            
+        if len(dataframe) > 30:
+            pdf.ln(5)
+            pdf.set_font("Arial", 'I', 10)
+            pdf.cell(200, 10, txt=f"*Showing first 30 rows of {len(dataframe)} total rows.*", ln=True)
+            
+        return pdf.output(dest='S').encode('latin-1')
+
+    # Button to generate PDF
+    try:
+        pdf_bytes = create_pdf_report(df, total_rev, avg_rev, rev_col.title())
+        st.download_button(
+            label="📄 Download PDF Report",
+            data=pdf_bytes,
+            file_name="Erick_Data_Report.pdf",
+            mime="application/pdf",
+            type="primary"
+        )
+    except Exception as e:
+        st.error(f"Could not generate PDF: {e}")
