@@ -61,6 +61,7 @@ else:
     })
 
 # --- ANALYTICS ENGINE ---
+# --- ANALYTICS ENGINE ---
 st.divider()
 numeric_cols = df.select_dtypes(include=['number']).columns.tolist()
 text_cols = df.select_dtypes(include=['object', 'string']).columns.tolist()
@@ -68,70 +69,90 @@ text_cols = df.select_dtypes(include=['object', 'string']).columns.tolist()
 if len(numeric_cols) == 0:
     st.warning("⚠️ No number columns found. Please ensure your file has numbers like Quantity or Revenue.")
 else:
-    st.subheader("📊 Data Insights Dashboard")
-    
-    colA, colB = st.columns(2)
-    with colA:
-        target_metric = st.selectbox("Analyze this number:", numeric_cols)
-    with colB:
-        if len(text_cols) > 0:
-            group_by = st.selectbox("Group the results by:", ["None"] + text_cols)
-        else:
-            group_by = "None"
+    # Check if this is survey data (has a 'section' column)
+    if 'section' in df.columns:
+        st.subheader("📊 Comprehensive Survey Analysis")
+        
+        # Create tabs for each section + one for the full dataset
+        unique_sections = df['section'].dropna().unique().tolist()
+        tab_names = [str(s) for s in unique_sections] + ["Full Dataset"]
+        tabs = st.tabs(tab_names)
+        
+        # Find the metric to analyze (usually 'count' for surveys)
+        target_metric = next((c for c in numeric_cols if 'count' in c), numeric_cols[0])
+        
+        # --- GENERATE EACH TAB ---
+        for i, sec in enumerate(unique_sections):
+            with tabs[i]:
+                st.markdown(f"### Analysis for {sec}")
+                sec_df = df[df['section'] == sec]
+                
+                # 1. Graph (Bar Chart)
+                if 'question' in sec_df.columns and 'response' in sec_df.columns:
+                    fig = px.bar(sec_df, x='question', y=target_metric, color='response', 
+                                 title=f"Responses for {sec}", template="plotly_white")
+                    st.plotly_chart(fig, use_container_width=True)
+                    
+                    # 2. Pie Chart
+                    fig2 = px.pie(sec_df, names='response', values=target_metric, 
+                                  title=f"Overall Response Distribution for {sec}", hole=0.4)
+                    st.plotly_chart(fig2, use_container_width=True)
+                
+                # 3. Automated Insights
+                st.subheader("🤖 Automated Insights")
+                if 'question' in sec_df.columns and 'response' in sec_df.columns:
+                    top_row = sec_df.loc[sec_df[target_metric].idxmax()]
+                    st.success(f"📌 **Key Finding:** The highest response in this section is **'{top_row['response']}'** for the question: *{top_row['question']}* (Count: {top_row[target_metric]}).")
+                
+                # 4. Raw Data
+                with st.expander(f"View Cleaned Raw Data for {sec}"):
+                    st.dataframe(sec_df, use_container_width=True)
+        
+        # --- FULL DATASET TAB ---
+        with tabs[-1]:
+            st.markdown("### Full Dataset Overview")
+            total_val = df[target_metric].sum()
+            st.metric(f"Total {target_metric.title()} Across All Sections", f"{total_val:,.2f}")
             
-    total_val = df[target_metric].sum()
-    avg_val = df[target_metric].mean()
-    max_val = df[target_metric].max()
-    
-    col1, col2, col3 = st.columns(3)
-    col1.metric(f"Total {target_metric.title()}", f"{total_val:,.2f}")
-    col2.metric(f"Average {target_metric.title()}", f"{avg_val:,.2f}")
-    col3.metric(f"Maximum {target_metric.title()}", f"{max_val:,.2f}")
-    
-    st.divider()
+            fig_all = px.bar(df, x='section', y=target_metric, title="Total Responses by Section", color='section')
+            st.plotly_chart(fig_all, use_container_width=True)
+            
+            with st.expander("View Full Raw Data"):
+                st.dataframe(df, use_container_width=True)
 
-    # --- CHARTS & INSIGHTS (Dynamic) ---
-    st.subheader("📈 Interactive Visual Insights")
-    
-    if group_by != "None":
-        grouped_data = df.groupby(group_by)[target_metric].sum().reset_index().sort_values(by=target_metric, ascending=False)
-        
-        # Bar Chart
-        fig = px.bar(grouped_data.head(15), x=group_by, y=target_metric, 
-                     title=f"Total {target_metric.title()} by {group_by.title()}",
-                     color=group_by, template="plotly_white")
-        st.plotly_chart(fig, use_container_width=True)
-        
-        # Pie Chart
-        if len(grouped_data) <= 10:
-            fig2 = px.pie(grouped_data, names=group_by, values=target_metric, 
-                          title=f"Distribution of {target_metric.title()} by {group_by.title()}", hole=0.4)
-            st.plotly_chart(fig2, use_container_width=True)
-            
-        st.subheader("🤖 Automated Insights")
-        top_performer = grouped_data.iloc[0]
-        st.success(f"📌 **Top Performer:** The highest total for **{target_metric}** is in **{top_performer[group_by]}** (Total: {top_performer[target_metric]:,.2f}).")
-        
-        if len(grouped_data) > 1:
-            bottom_performer = grouped_data.iloc[-1]
-            st.warning(f"⚠️ **Lowest Performer:** The lowest total is in **{bottom_performer[group_by]}** (Total: {bottom_performer[target_metric]:,.2f}).")
     else:
-        st.info("Select a 'Group by' option above to generate charts and insights.")
+        # --- FALLBACK FOR NON-SURVEY DATA (Like the Supermarket Data) ---
+        st.subheader("📊 Data Insights Dashboard")
+        colA, colB = st.columns(2)
+        with colA:
+            target_metric = st.selectbox("Analyze this number:", numeric_cols)
+        with colB:
+            if len(text_cols) > 0:
+                group_by = st.selectbox("Group the results by:", ["None"] + text_cols)
+            else:
+                group_by = "None"
+                
+        total_val = df[target_metric].sum()
+        avg_val = df[target_metric].mean()
+        
+        col1, col2, col3 = st.columns(3)
+        col1.metric(f"Total", f"{total_val:,.2f}")
+        col2.metric(f"Average", f"{avg_val:,.2f}")
+        col3.metric(f"Maximum", f"{df[target_metric].max():,.2f}")
+        
+        if group_by != "None":
+            grouped_data = df.groupby(group_by)[target_metric].sum().reset_index().sort_values(by=target_metric, ascending=False)
+            fig = px.bar(grouped_data.head(15), x=group_by, y=target_metric, title=f"Total {target_metric} by {group_by}")
+            st.plotly_chart(fig, use_container_width=True)
+            st.success(f"Top Performer: {grouped_data.iloc[0][group_by]}")
 
     st.divider()
 
     # --- DOWNLOAD CLEAN DATA ---
     st.subheader("📥 Download Your Cleaned Data")
     csv = df.to_csv(index=False).encode('utf-8')
-    st.download_button(
-        label="Download Cleaned CSV",
-        data=csv,
-        file_name='clean_data.csv',
-        mime='text/csv',
-    )
+    st.download_button(label="Download Cleaned CSV", data=csv, file_name='clean_data.csv', mime='text/csv')
 
-    with st.expander("View Raw Data"):
-        st.dataframe(df, use_container_width=True)
 
     # --- UNIVERSAL PDF REPORT GENERATOR ---
     st.divider()
