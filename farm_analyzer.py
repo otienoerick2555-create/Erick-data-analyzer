@@ -2,10 +2,11 @@ import streamlit as st
 import pandas as pd
 import plotly.express as px
 import base64
+from fpdf import FPDF
 
 st.set_page_config(page_title="Erick Data Analyzer", page_icon="📊", layout="wide")
 
-# --- SIDEBAR: YOUR BUSINESS INFO ---
+# --- SIDEBAR ---
 st.sidebar.markdown("### 🚀 Need a Custom System?")
 st.sidebar.write("Want this app customized with your business logo and advanced features?")
 st.sidebar.markdown("**Contact Erick:**")
@@ -69,53 +70,57 @@ if len(numeric_cols) == 0:
 else:
     st.subheader("📊 Data Insights Dashboard")
     
-    rev_col = next((c for c in numeric_cols if 'rev' in c or 'amount' in c or 'total' in c), numeric_cols[0])
-    qty_col = next((c for c in numeric_cols if 'qty' in c or 'quantity' in c), numeric_cols[0] if len(numeric_cols) > 1 else None)
-    
-    total_rev = df[rev_col].sum()
-    avg_rev = df[rev_col].mean()
+    colA, colB = st.columns(2)
+    with colA:
+        target_metric = st.selectbox("Analyze this number:", numeric_cols)
+    with colB:
+        if len(text_cols) > 0:
+            group_by = st.selectbox("Group the results by:", ["None"] + text_cols)
+        else:
+            group_by = "None"
+            
+    total_val = df[target_metric].sum()
+    avg_val = df[target_metric].mean()
+    max_val = df[target_metric].max()
     
     col1, col2, col3 = st.columns(3)
-    col1.metric(f"Total {rev_col.title()} (KES)", f"{total_rev:,.2f}")
-    col2.metric(f"Average {rev_col.title()} (KES)", f"{avg_rev:,.2f}")
-    if qty_col:
-        col3.metric(f"Total {qty_col.title()}", f"{df[qty_col].sum():,.0f}")
+    col1.metric(f"Total {target_metric.title()}", f"{total_val:,.2f}")
+    col2.metric(f"Average {target_metric.title()}", f"{avg_val:,.2f}")
+    col3.metric(f"Maximum {target_metric.title()}", f"{max_val:,.2f}")
     
     st.divider()
 
+    # --- CHARTS & INSIGHTS (Dynamic) ---
     st.subheader("📈 Interactive Visual Insights")
     
-    chart_col1, chart_col2 = st.columns(2)
-    
-    with chart_col1:
-        if 'product' in df.columns:
-            top_products = df.groupby('product')[rev_col].sum().reset_index().sort_values(by=rev_col, ascending=False).head(10)
-            fig1 = px.bar(top_products, x='product', y=rev_col, title=f"Top Products by {rev_col.title()}", color='product')
-            st.plotly_chart(fig1, use_container_width=True)
-            
-    with chart_col2:
-        if 'location' in df.columns:
-            loc_rev = df.groupby('location')[rev_col].sum().reset_index()
-            fig2 = px.pie(loc_rev, names='location', values=rev_col, title=f"{rev_col.title()} by Location", hole=0.4)
+    if group_by != "None":
+        grouped_data = df.groupby(group_by)[target_metric].sum().reset_index().sort_values(by=target_metric, ascending=False)
+        
+        # Bar Chart
+        fig = px.bar(grouped_data.head(15), x=group_by, y=target_metric, 
+                     title=f"Total {target_metric.title()} by {group_by.title()}",
+                     color=group_by, template="plotly_white")
+        st.plotly_chart(fig, use_container_width=True)
+        
+        # Pie Chart
+        if len(grouped_data) <= 10:
+            fig2 = px.pie(grouped_data, names=group_by, values=target_metric, 
+                          title=f"Distribution of {target_metric.title()} by {group_by.title()}", hole=0.4)
             st.plotly_chart(fig2, use_container_width=True)
-        elif 'category' in df.columns:
-             cat_rev = df.groupby('category')[rev_col].sum().reset_index()
-             fig2 = px.pie(cat_rev, names='category', values=rev_col, title=f"{rev_col.title()} by Category", hole=0.4)
-             st.plotly_chart(fig2, use_container_width=True)
-
-    # --- AUTOMATED INSIGHTS ---
-    st.subheader("🤖 Automated Insights")
-    if 'location' in df.columns:
-        grouped_data = df.groupby('location')[rev_col].sum().reset_index().sort_values(ascending=False, by=rev_col)
+            
+        st.subheader("🤖 Automated Insights")
         top_performer = grouped_data.iloc[0]
-        st.success(f"📌 **Top Performer:** The highest total for **{rev_col.title()}** is in **{top_performer['location']}** (Total: {top_performer[rev_col]:,.2f}). You should focus your resources here!")
-    elif 'product' in df.columns:
-        grouped_data = df.groupby('product')[rev_col].sum().reset_index().sort_values(ascending=False, by=rev_col)
-        top_performer = grouped_data.iloc[0]
-        st.success(f"📌 **Top Performer:** The best-selling product for **{rev_col.title()}** is **{top_performer['product']}** (Total: {top_performer[rev_col]:,.2f}). Make sure you never run out of stock!")
+        st.success(f"📌 **Top Performer:** The highest total for **{target_metric}** is in **{top_performer[group_by]}** (Total: {top_performer[target_metric]:,.2f}).")
+        
+        if len(grouped_data) > 1:
+            bottom_performer = grouped_data.iloc[-1]
+            st.warning(f"⚠️ **Lowest Performer:** The lowest total is in **{bottom_performer[group_by]}** (Total: {bottom_performer[target_metric]:,.2f}).")
+    else:
+        st.info("Select a 'Group by' option above to generate charts and insights.")
 
     st.divider()
 
+    # --- DOWNLOAD CLEAN DATA ---
     st.subheader("📥 Download Your Cleaned Data")
     csv = df.to_csv(index=False).encode('utf-8')
     st.download_button(
@@ -127,64 +132,79 @@ else:
 
     with st.expander("View Raw Data"):
         st.dataframe(df, use_container_width=True)
-            # --- NEW: GENERATE PDF REPORT ---
+
+    # --- UNIVERSAL PDF REPORT GENERATOR ---
     st.divider()
     st.subheader("📄 Generate Professional Report")
-    st.write("Download a PDF report of your metrics and data to share with your team or bank.")
+    st.write("Download a PDF report of your insights and data.")
     
-    from fpdf import FPDF
-    
-    def create_pdf_report(dataframe, total_rev, avg_rev, rev_name):
+    def create_pdf_report(dataframe, total_rev, avg_rev, rev_name, group_col):
         pdf = FPDF()
         pdf.add_page()
         
-        # Title
+        # 1. HEADER
         pdf.set_font("Arial", 'B', 16)
-        pdf.cell(200, 10, txt="Erick Data Analyzer - Business Report", ln=True, align='C')
+        pdf.cell(200, 10, txt="Data Analysis Report", ln=True, align='C')
+        pdf.set_font("Arial", 'I', 12)
+        pdf.cell(200, 10, txt="Generated by Erick Data Analyzer", ln=True, align='C')
         pdf.ln(10)
         
-        # Key Metrics
-        pdf.set_font("Arial", 'B', 12)
-        pdf.cell(200, 10, txt="Key Metrics Summary:", ln=True)
+        # 2. EXECUTIVE SUMMARY
+        pdf.set_font("Arial", 'B', 14)
+        pdf.cell(200, 10, txt="1. Executive Summary", ln=True)
         pdf.set_font("Arial", size=11)
-        pdf.cell(200, 8, txt=f"Total {rev_name}: KES {total_rev:,.2f}", ln=True)
-        pdf.cell(200, 8, txt=f"Average {rev_name}: KES {avg_rev:,.2f}", ln=True)
-        pdf.ln(10)
+        summary_text = f"This report analyzes the uploaded dataset. The primary metric analyzed is '{rev_name}'. The Total is {total_rev:,.2f} and the Average is {avg_rev:,.2f}. The dataset contains a total of {len(dataframe)} records."
+        pdf.multi_cell(0, 8, txt=summary_text)
+        pdf.ln(5)
+
+        # 3. AUTOMATED INSIGHTS
+        if group_col != "None":
+            pdf.set_font("Arial", 'B', 14)
+            pdf.cell(200, 10, txt="2. Key Insights", ln=True)
+            pdf.set_font("Arial", size=11)
+            
+            max_val = dataframe[rev_name].max()
+            top_row = dataframe[dataframe[rev_name] == max_val].iloc[0]
+            
+            insight_text = f"- Highest Record: The highest value for {rev_name} is {max_val:,.2f}. This was seen in {group_col}: {top_row[group_col]}."
+            pdf.multi_cell(0, 8, txt=insight_text)
+            pdf.ln(5)
+
+        # 4. DATA TABLE
+        pdf.set_font("Arial", 'B', 14)
+        pdf.cell(200, 10, txt="3. Data Summary Table", ln=True)
+        pdf.ln(2)
         
-        # Data Table Header
         pdf.set_font("Arial", 'B', 10)
         cols = dataframe.columns.tolist()
         col_width = 190 / len(cols)
         
         for col in cols:
-            # Clean up column names for PDF (remove underscores, capitalize)
             clean_col = str(col).replace('_', ' ').title()
             pdf.cell(col_width, 10, clean_col, border=1, align='C')
         pdf.ln()
         
-        # Data Table Rows (Limit to 30 rows to avoid massive PDFs)
         pdf.set_font("Arial", size=9)
-        for index, row in dataframe.head(30).iterrows():
+        for index, row in dataframe.head(25).iterrows():
             for item in row:
-                # Truncate long text to fit
                 text = str(item)[:15] 
                 pdf.cell(col_width, 8, text, border=1, align='C')
             pdf.ln()
             
-        if len(dataframe) > 30:
+        if len(dataframe) > 25:
             pdf.ln(5)
             pdf.set_font("Arial", 'I', 10)
-            pdf.cell(200, 10, txt=f"*Showing first 30 rows of {len(dataframe)} total rows.*", ln=True)
+            pdf.cell(200, 10, txt=f"*Showing first 25 rows of {len(dataframe)} total rows.*", ln=True)
             
         return bytes(pdf.output())
 
     # Button to generate PDF
     try:
-        pdf_bytes = create_pdf_report(df, total_rev, avg_rev, rev_col.title())
+        pdf_bytes = create_pdf_report(df, total_val, avg_val, target_metric, group_by)
         st.download_button(
             label="📄 Download PDF Report",
             data=pdf_bytes,
-            file_name="Erick_Data_Report.pdf",
+            file_name="Data_Analysis_Report.pdf",
             mime="application/pdf",
             type="primary"
         )
